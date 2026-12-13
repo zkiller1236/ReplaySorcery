@@ -117,6 +117,28 @@ int rsAudioBufferAddFrame(RSAudioBuffer *buffer, AVFrame *frame) {
    return 0;
 }
 
+void rsAudioBufferRead(RSAudioBuffer *buffer, int64_t start, int count, AVFrame *frame) {
+   int64_t bufStart = buffer->endTime - buffer->size;
+   for (int i = 0; i < count;) {
+      int64_t pos = start + i;
+      if (pos < bufStart || pos >= buffer->endTime) {
+         rsClear(frame->data[0] + i * buffer->sampleSize, (size_t)buffer->sampleSize);
+         ++i;
+         continue;
+      }
+      // buffer->index is the ring position of endTime
+      int64_t back = buffer->endTime - pos;
+      int ring = (int)((buffer->index - back) % buffer->capacity);
+      if (ring < 0) {
+         ring += buffer->capacity;
+      }
+      int run = (int)FFMIN(count - i, buffer->endTime - pos);
+      run = FFMIN(run, buffer->capacity - ring);
+      audioBufferCopy(buffer, frame->data[0], i, buffer->data, ring, run);
+      i += run;
+   }
+}
+
 int rsAudioBufferGetParams(RSAudioBuffer *buffer, const AVCodecParameters **params) {
    int ret;
    if ((ret = audioBufferGetEncoder(buffer)) < 0) {

@@ -21,6 +21,26 @@
 #include "../socket.h"
 #include "command.h"
 
+int rsControlRecord(void) {
+   int ret;
+   RSSocket sock = {0};
+   char command = 'r';
+   if ((ret = rsSocketCreate(&sock)) < 0) {
+      goto error;
+   }
+   if ((ret = rsSocketConnect(&sock, RS_COMMAND_CONTROL_PATH)) < 0) {
+      goto error;
+   }
+   if ((ret = rsSocketSend(&sock, sizeof(command), &command, 0, NULL)) < 0) {
+      goto error;
+   }
+
+   ret = 0;
+error:
+   rsSocketDestroy(&sock);
+   return ret;
+}
+
 int rsControlSave(void) {
    int ret;
    RSSocket sock = {0};

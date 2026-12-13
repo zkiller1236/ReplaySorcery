@@ -40,8 +40,10 @@ static int debugControlWantsSave(RSControl *control) {
          }
          return ret;
       }
-      if (result == 1 && c == '\n') {
-         ret = 1;
+      if (result == 1 && c == '\n' && ret == RS_CONTROL_NONE) {
+         ret = RS_CONTROL_SAVE;
+      } else if (result == 1 && c == 'r') {
+         ret = RS_CONTROL_RECORD;
       }
    }
 }

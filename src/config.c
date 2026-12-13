@@ -130,8 +130,17 @@ static const AVOption configOptions[] = {
     CONFIG_CONST(shift, RS_CONFIG_KEYMOD_SHIFT, keyMods),
     CONFIG_CONST(alt, RS_CONFIG_KEYMOD_ALT, keyMods),
     CONFIG_CONST(super, RS_CONFIG_KEYMOD_SUPER, keyMods),
+    CONFIG_STRING(recordKeyName, "s"),
+    CONFIG_FLAGS(recordKeyMods, RS_CONFIG_KEYMOD_CTRL | RS_CONFIG_KEYMOD_SUPER,
+                 recordKeyMods),
+    CONFIG_CONST(ctrl, RS_CONFIG_KEYMOD_CTRL, recordKeyMods),
+    CONFIG_CONST(shift, RS_CONFIG_KEYMOD_SHIFT, recordKeyMods),
+    CONFIG_CONST(alt, RS_CONFIG_KEYMOD_ALT, recordKeyMods),
+    CONFIG_CONST(super, RS_CONFIG_KEYMOD_SUPER, recordKeyMods),
     CONFIG_STRING(outputFile, "~/Videos/ReplaySorcery/%F_%H-%M-%S.mp4"),
     CONFIG_STRING(outputCommand, "notify-send " RS_NAME " \"Saved replay as %s\""),
+    CONFIG_STRING(recordFile, "~/Videos/ReplaySorcery/%F_%H-%M-%S_rec.mp4"),
+    CONFIG_STRING(recordCommand, "notify-send " RS_NAME " \"Saved recording as %s\""),
     {NULL}};
 
 static const AVClass configClass = {

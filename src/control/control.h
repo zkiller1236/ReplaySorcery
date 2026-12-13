@@ -21,12 +21,17 @@
 #define RS_CONTROL_H
 #include <libavutil/avutil.h>
 
+#define RS_CONTROL_NONE 0
+#define RS_CONTROL_SAVE 1
+#define RS_CONTROL_RECORD 2
+
 typedef struct RSControl {
    void *extra;
    void (*destroy)(struct RSControl *control);
    int (*wantsSave)(struct RSControl *control);
 } RSControl;
 
+// Returns one of RS_CONTROL_* or a negative error
 static av_always_inline int rsControlWantsSave(RSControl *control) {
    return control->wantsSave(control);
 }

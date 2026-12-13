@@ -39,6 +39,9 @@ int rsAudioBufferCreate(RSAudioBuffer *buffer, const AVCodecParameters *params);
 void rsAudioBufferDestroy(RSAudioBuffer *buffer);
 int rsAudioBufferAddFrame(RSAudioBuffer *buffer, AVFrame *frame);
 int rsAudioBufferGetParams(RSAudioBuffer *buffer, const AVCodecParameters **params);
+// Copies `count` samples starting at the absolute sample time `start` into `frame`
+// (which must already be allocated). Samples outside the buffer are filled with silence.
+void rsAudioBufferRead(RSAudioBuffer *buffer, int64_t start, int count, AVFrame *frame);
 int rsAudioBufferWrite(RSAudioBuffer *buffer, RSOutput *output, int stream,
                        int64_t startTime);
 

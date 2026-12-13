@@ -28,10 +28,10 @@ typedef struct RSOutput {
    int error;
 } RSOutput;
 
-int rsOutputCreate(RSOutput *output);
+int rsOutputCreate(RSOutput *output, const char *pathFormat);
 void rsOutputAddStream(RSOutput *output, const AVCodecParameters *params);
-int rsOutputOpen(RSOutput *output);
-int rsOutputClose(RSOutput *output);
+int rsOutputOpen(RSOutput *output, int faststart);
+int rsOutputClose(RSOutput *output, const char *commandFormat);
 void rsOutputDestroy(RSOutput *output);
 int rsOutputWrite(RSOutput *output, AVPacket *packet);
 

@@ -81,8 +81,12 @@ typedef struct RSConfig {
    int controller;
    char *keyName;
    int keyMods;
+   char *recordKeyName;
+   int recordKeyMods;
    char *outputFile;
    char *outputCommand;
+   char *recordFile;
+   char *recordCommand;
 } RSConfig;
 
 extern RSConfig rsConfig;

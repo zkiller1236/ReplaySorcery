@@ -27,8 +27,11 @@
 #include "encoder/encoder.h"
 #include "log.h"
 #include "output.h"
+#include "overlay.h"
+#include "record.h"
 #include "util.h"
 #include <libavutil/avutil.h>
+#include <libavutil/time.h>
 #include <signal.h>
 
 static RSDevice videoDevice;
@@ -38,6 +41,10 @@ static AVPacket *videoPacket;
 static AVFrame *videoFrame;
 static RSAudioThread audioThread;
 static RSControl controller;
+static RSRecord record;
+static RSOverlay overlay;
+// While the start outline is shown, the time at which to hide it and begin recording
+static int64_t recordPendingUntil = 0;
 static int silence = 0;
 static volatile sig_atomic_t running = 1;
 
@@ -54,6 +61,8 @@ static int mainCommand(const char *name) {
       return rsKmsService();
    } else if (strcmp(name, "save") == 0) {
       return rsControlSave();
+   } else if (strcmp(name, "record") == 0) {
+      return rsControlRecord();
    } else {
       av_log(NULL, AV_LOG_ERROR, "Unknown command: %s\n", name);
       return AVERROR(ENOSYS);
@@ -85,17 +94,61 @@ static int mainStep(void) {
          return ret;
       }
    }
+   if ((ret = rsRecordAddPacket(&record, videoPacket)) < 0) {
+      av_log(NULL, AV_LOG_ERROR, "Recording failed: %s\n", av_err2str(ret));
+      rsRecordDestroy(&record);
+   }
    if ((ret = rsBufferAddPacket(&videoBuffer, videoPacket)) < 0) {
       return ret;
    }
    return 0;
 }
 
+#define RECORD_OUTLINE_COLOR 0x1e90ff
+#define RECORD_OUTLINE_WIDTH 5
+#define RECORD_OUTLINE_DURATION (AV_TIME_BASE / 10)
+// Extra margin so the frame containing the outline is never part of the recording
+#define RECORD_OUTLINE_MARGIN (AV_TIME_BASE / 20)
+
+static void mainRecordBegin(void) {
+   int ret;
+   rsOverlayHide(&overlay);
+   int64_t startAfter = av_gettime_relative() + RECORD_OUTLINE_MARGIN;
+   if ((ret = rsRecordStart(&record, videoEncoder.params,
+                            audioThread.running ? &audioThread : NULL, startAfter)) < 0) {
+      av_log(NULL, AV_LOG_ERROR, "Failed to start recording: %s\n", av_err2str(ret));
+   }
+}
+
+static void mainRecordToggle(void) {
+   int ret;
+   if (recordPendingUntil != 0) {
+      // Pressed again during the outline flash: cancel
+      recordPendingUntil = 0;
+      rsOverlayHide(&overlay);
+   } else if (record.state != RS_RECORD_IDLE) {
+      if ((ret = rsRecordStop(&record)) < 0) {
+         av_log(NULL, AV_LOG_WARNING, "Failed to save recording: %s\n", av_err2str(ret));
+      }
+   } else if (rsOverlayShow(&overlay, RECORD_OUTLINE_COLOR, RECORD_OUTLINE_WIDTH) >= 0) {
+      recordPendingUntil = av_gettime_relative() + RECORD_OUTLINE_DURATION;
+   } else {
+      mainRecordBegin();
+   }
+}
+
+static void mainRecordUpdate(void) {
+   if (recordPendingUntil != 0 && av_gettime_relative() >= recordPendingUntil) {
+      recordPendingUntil = 0;
+      mainRecordBegin();
+   }
+}
+
 static int mainOutput(void) {
    int ret;
    RSOutput output = {0};
    rsAudioThreadLock(&audioThread);
-   if ((ret = rsOutputCreate(&output)) < 0) {
+   if ((ret = rsOutputCreate(&output, rsConfig.outputFile)) < 0) {
       goto error;
    }
 
@@ -106,7 +159,7 @@ static int mainOutput(void) {
 
    rsOutputAddStream(&output, videoEncoder.params);
    rsOutputAddStream(&output, audioParams);
-   if ((ret = rsOutputOpen(&output)) < 0) {
+   if ((ret = rsOutputOpen(&output, 1)) < 0) {
       goto error;
    }
 
@@ -121,7 +174,7 @@ static int mainOutput(void) {
    if ((ret = rsBufferWrite(&videoBuffer, &output, 0)) < 0) {
       goto error;
    }
-   if ((ret = rsOutputClose(&output)) < 0) {
+   if ((ret = rsOutputClose(&output, rsConfig.outputCommand)) < 0) {
       goto error;
    }
 
@@ -135,18 +188,18 @@ error:
 static int mainOutputVideo(void) {
    int ret;
    RSOutput output = {0};
-   if ((ret = rsOutputCreate(&output)) < 0) {
+   if ((ret = rsOutputCreate(&output, rsConfig.outputFile)) < 0) {
       goto error;
    }
 
    rsOutputAddStream(&output, videoEncoder.params);
-   if ((ret = rsOutputOpen(&output)) < 0) {
+   if ((ret = rsOutputOpen(&output, 1)) < 0) {
       goto error;
    }
    if ((ret = rsBufferWrite(&videoBuffer, &output, 0)) < 0) {
       goto error;
    }
-   if ((ret = rsOutputClose(&output)) < 0) {
+   if ((ret = rsOutputClose(&output, rsConfig.outputCommand)) < 0) {
       goto error;
    }
 
@@ -207,10 +260,13 @@ int main(int argc, char *argv[]) {
       if ((ret = mainStep()) < 0) {
          goto error;
       }
+      mainRecordUpdate();
       if ((ret = rsControlWantsSave(&controller)) < 0) {
          goto error;
       }
-      if (ret > 0) {
+      if (ret == RS_CONTROL_RECORD) {
+         mainRecordToggle();
+      } else if (ret == RS_CONTROL_SAVE) {
          if (audioThread.running) {
             ret = mainOutput();
          } else {
@@ -224,6 +280,15 @@ int main(int argc, char *argv[]) {
 
    ret = 0;
 error:
+   if (record.state == RS_RECORD_ACTIVE) {
+      int stopRet = rsRecordStop(&record);
+      if (stopRet < 0) {
+         av_log(NULL, AV_LOG_WARNING, "Failed to save recording: %s\n",
+                av_err2str(stopRet));
+      }
+   }
+   rsRecordDestroy(&record);
+   rsOverlayHide(&overlay);
    mainUnsilence();
    rsControlDestroy(&controller);
    rsAudioThreadDestroy(&audioThread);

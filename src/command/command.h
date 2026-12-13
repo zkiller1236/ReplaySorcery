@@ -23,5 +23,6 @@
 int rsKmsDevices(void);
 int rsKmsService(void);
 int rsControlSave(void);
+int rsControlRecord(void);
 
 #endif

@@ -39,8 +39,14 @@ static int commandControlWantsSave(RSControl *control) {
          return ret;
       }
    }
+   // Old clients connect without sending anything, which means save
+   char command = 0;
+   ret = rsSocketReceive(&conn, sizeof(command), &command, 0, NULL);
    rsSocketDestroy(&conn);
-   return 1;
+   if (ret >= 0 && command == 'r') {
+      return RS_CONTROL_RECORD;
+   }
+   return RS_CONTROL_SAVE;
 }
 
 int rsCommandControlCreate(RSControl *control) {

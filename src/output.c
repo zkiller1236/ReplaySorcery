@@ -25,12 +25,12 @@
 #include <libavutil/bprint.h>
 #include <time.h>
 
-int rsOutputCreate(RSOutput *output) {
+int rsOutputCreate(RSOutput *output, const char *pathFormat) {
    int ret;
    rsClear(output, sizeof(RSOutput));
    AVBPrint buffer;
    av_bprint_init(&buffer, 0, AV_BPRINT_SIZE_UNLIMITED);
-   const char *outputFile = rsConfig.outputFile;
+   const char *outputFile = pathFormat;
    if (outputFile[0] == '~') {
       const char *home = getenv("HOME");
       if (home == NULL) {
@@ -101,10 +101,12 @@ error:
    output->error = ret;
 }
 
-int rsOutputOpen(RSOutput *output) {
+int rsOutputOpen(RSOutput *output, int faststart) {
    int ret;
    AVDictionary *options = NULL;
-   rsOptionsSet(&options, &output->error, "movflags", "+faststart");
+   if (faststart) {
+      rsOptionsSet(&options, &output->error, "movflags", "+faststart");
+   }
    if (output->error < 0) {
       ret = output->error;
       goto error;
@@ -128,9 +130,9 @@ error:
    return ret;
 }
 
-int rsOutputClose(RSOutput *output) {
+int rsOutputClose(RSOutput *output, const char *commandFormat) {
    int ret;
-   char *command = rsFormat(rsConfig.outputCommand, output->path);
+   char *command = rsFormat(commandFormat, output->path);
    if (command == NULL) {
       return AVERROR(ENOMEM);
    }

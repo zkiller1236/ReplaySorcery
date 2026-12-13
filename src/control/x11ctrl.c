@@ -21,6 +21,7 @@
 #include "../device/x11dev.h"
 #include "control.h"
 #include "rsbuild.h"
+#include <stdlib.h>
 #ifdef RS_BUILD_X11_FOUND
 #include <X11/Xlib.h>
 #endif
@@ -48,11 +49,56 @@ static void x11ControlGrabKey(RSXClient *client, int key, uint16_t mods, int *re
 }
 #endif
 
+typedef struct X11Control {
+   RSXClient client;
+   int saveKey;
+   int recordKey;
+} X11Control;
+
+#ifdef RS_BUILD_X11_FOUND
+static uint16_t x11ControlMods(int configMods) {
+   uint16_t mods = 0;
+   if (configMods & RS_CONFIG_KEYMOD_CTRL) {
+      mods |= XCB_MOD_MASK_CONTROL;
+   }
+   if (configMods & RS_CONFIG_KEYMOD_SHIFT) {
+      mods |= XCB_MOD_MASK_SHIFT;
+   }
+   if (configMods & RS_CONFIG_KEYMOD_ALT) {
+      mods |= X11_CONTROL_MASK_ALT;
+   }
+   if (configMods & RS_CONFIG_KEYMOD_SUPER) {
+      mods |= X11_CONTROL_MASK_SUPER;
+   }
+   return mods;
+}
+
+static int x11ControlGrab(RSXClient *client, const char *keyName, int configMods) {
+   int ret = 0;
+   int key = rsXClientGetKeyCode(client, (uint32_t)XStringToKeysym(keyName));
+   if (key < 0) {
+      return key;
+   }
+
+   uint16_t mods = x11ControlMods(configMods);
+   x11ControlGrabKey(client, key, mods, &ret);
+   // Also allow capslock and numslock to be enabled
+   x11ControlGrabKey(client, key, mods | X11_CONTROL_MASK_CAPSLOCK, &ret);
+   x11ControlGrabKey(client, key, mods | X11_CONTROL_MASK_NUMLOCK, &ret);
+   x11ControlGrabKey(client, key,
+                     mods | X11_CONTROL_MASK_CAPSLOCK | X11_CONTROL_MASK_NUMLOCK, &ret);
+   if (ret < 0) {
+      return ret;
+   }
+   return key;
+}
+#endif
+
 static void x11ControlDestroy(RSControl *control) {
 #ifdef RS_BUILD_X11_FOUND
-   RSXClient *client = control->extra;
-   if (client != NULL) {
-      rsXClientDestroy(client);
+   X11Control *x11 = control->extra;
+   if (x11 != NULL) {
+      rsXClientDestroy(&x11->client);
       av_freep(&control->extra);
    }
 
@@ -63,13 +109,19 @@ static void x11ControlDestroy(RSControl *control) {
 
 static int x11ControlWantsSave(RSControl *control) {
 #ifdef RS_BUILD_X11_FOUND
-   int ret = 0;
-   RSXClient *client = control->extra;
+   int ret = RS_CONTROL_NONE;
+   X11Control *x11 = control->extra;
    xcb_generic_event_t *event;
-   while ((event = xcb_poll_for_event(client->xcb)) != NULL) {
-      if (event->response_type == XCB_KEY_PRESS) {
-         ret = 1;
+   while ((event = xcb_poll_for_event(x11->client.xcb)) != NULL) {
+      if ((event->response_type & 0x7f) == XCB_KEY_PRESS) {
+         xcb_key_press_event_t *press = (xcb_key_press_event_t *)event;
+         if (press->detail == x11->recordKey) {
+            ret = RS_CONTROL_RECORD;
+         } else if (press->detail == x11->saveKey && ret == RS_CONTROL_NONE) {
+            ret = RS_CONTROL_SAVE;
+         }
       }
+      free(event);
    }
    return ret;
 
@@ -81,47 +133,32 @@ static int x11ControlWantsSave(RSControl *control) {
 
 int rsX11ControlCreate(RSControl *control) {
    int ret = 0;
-   RSXClient *client = av_mallocz(sizeof(RSXClient));
-   control->extra = client;
+   X11Control *x11 = av_mallocz(sizeof(X11Control));
+   control->extra = x11;
    control->destroy = x11ControlDestroy;
    control->wantsSave = x11ControlWantsSave;
-   if (ret < 0) {
+   if (x11 == NULL) {
+      ret = AVERROR(ENOMEM);
       goto error;
    }
-   if ((ret = rsXClientCreate(client, NULL)) < 0) {
+   x11->saveKey = -1;
+   x11->recordKey = -1;
+   if ((ret = rsXClientCreate(&x11->client, NULL)) < 0) {
       goto error;
    }
 
 #ifdef RS_BUILD_X11_FOUND
-   int key = rsXClientGetKeyCode(client, (uint32_t)XStringToKeysym(rsConfig.keyName));
-   if (key < 0) {
-      ret = key;
+   if ((ret = x11ControlGrab(&x11->client, rsConfig.keyName, rsConfig.keyMods)) < 0) {
       goto error;
    }
-
-   uint16_t mods = 0;
-   if (rsConfig.keyMods & RS_CONFIG_KEYMOD_CTRL) {
-      mods |= XCB_MOD_MASK_CONTROL;
+   x11->saveKey = ret;
+   if ((ret = x11ControlGrab(&x11->client, rsConfig.recordKeyName,
+                             rsConfig.recordKeyMods)) < 0) {
+      av_log(NULL, AV_LOG_WARNING, "Failed to grab record key: %s\n", av_err2str(ret));
+   } else {
+      x11->recordKey = ret;
    }
-   if (rsConfig.keyMods & RS_CONFIG_KEYMOD_SHIFT) {
-      mods |= XCB_MOD_MASK_SHIFT;
-   }
-   if (rsConfig.keyMods & RS_CONFIG_KEYMOD_ALT) {
-      mods |= X11_CONTROL_MASK_ALT;
-   }
-   if (rsConfig.keyMods & RS_CONFIG_KEYMOD_SUPER) {
-      mods |= X11_CONTROL_MASK_SUPER;
-   }
-
-   x11ControlGrabKey(client, key, mods, &ret);
-   // Also allow capslock and numslock to be enabled
-   x11ControlGrabKey(client, key, mods | X11_CONTROL_MASK_CAPSLOCK, &ret);
-   x11ControlGrabKey(client, key, mods | X11_CONTROL_MASK_NUMLOCK, &ret);
-   x11ControlGrabKey(client, key,
-                     mods | X11_CONTROL_MASK_CAPSLOCK | X11_CONTROL_MASK_NUMLOCK, &ret);
-   if (ret < 0) {
-      goto error;
-   }
+   ret = 0;
 #endif
 
    return 0;

@@ -13,6 +13,8 @@ set(sources
    src/log.c
    src/main.c
    src/output.c
+   src/overlay.c
+   src/record.c
    src/socket.c
    src/thread.c
    src/util.c
@@ -48,6 +50,8 @@ set(headers
    src/config.h
    src/log.h
    src/output.h
+   src/overlay.h
+   src/record.h
    src/rsbuild.h.in
    src/socket.h
    src/thread.h
