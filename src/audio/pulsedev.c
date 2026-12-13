@@ -144,7 +144,20 @@ static int pulseDeviceStreamCreate(PulseDevice *pulse, const char *name) {
              pa_strerror(ret));
       return pulseDeviceError(ret);
    }
-   if ((ret = pa_stream_connect_record(pulse->stream, name, NULL, 0)) < 0) {
+   // Without explicit buffer attributes the server picks a huge fragment size
+   // (~2 seconds), delivering audio in large late chunks and causing A/V desync.
+   uint32_t fragsize = (uint32_t)(rsConfig.audioSamplerate / 50) * sizeof(float);
+   pa_buffer_attr attr = {
+       .maxlength = (uint32_t)-1,
+       .tlength = (uint32_t)-1,
+       .prebuf = (uint32_t)-1,
+       .minreq = (uint32_t)-1,
+       .fragsize = fragsize,
+   };
+   if ((ret = pa_stream_connect_record(
+            pulse->stream, name, &attr,
+            PA_STREAM_ADJUST_LATENCY | PA_STREAM_INTERPOLATE_TIMING |
+                PA_STREAM_AUTO_TIMING_UPDATE)) < 0) {
       av_log(NULL, AV_LOG_ERROR, "Failed to connect PulseAudio stream: %s\n",
              pa_strerror(ret));
       return pulseDeviceError(ret);
@@ -262,8 +275,17 @@ static int pulseDeviceRead(PulseDevice *pulse, AVFrame *frame) {
    }
 
    frame->nb_samples = (int)(size / sizeof(float));
-   frame->pts = av_rescale(av_gettime_relative(), frame->sample_rate, AV_TIME_BASE) -
-                frame->nb_samples;
+   int64_t now = av_gettime_relative();
+   pa_usec_t latency = 0;
+   int negative = 0;
+   if (pa_stream_get_latency(pulse->stream, &latency, &negative) >= 0) {
+      // For record streams the latency covers the source plus all client-side
+      // buffered data (including this chunk), so it marks the chunk's first sample.
+      int64_t start = negative ? now + (int64_t)latency : now - (int64_t)latency;
+      frame->pts = av_rescale(start, frame->sample_rate, AV_TIME_BASE);
+   } else {
+      frame->pts = av_rescale(now, frame->sample_rate, AV_TIME_BASE) - frame->nb_samples;
+   }
    if ((ret = av_frame_get_buffer(frame, 0)) < 0) {
       goto error;
    }
