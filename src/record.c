@@ -82,11 +82,17 @@ static int recordPullAudio(RSRecord *record, int final) {
       av_log(NULL, AV_LOG_WARNING, "Recording fell behind audio buffer, skipping\n");
       record->audioPos = bufStart;
    }
+   // Drain after every frame: the encoder only queues a few frames and returns EAGAIN
    while (ret >= 0 && buffer->endTime - record->audioPos >= frameSize) {
-      ret = recordSendAudio(record, frameSize);
+      if ((ret = recordSendAudio(record, frameSize)) >= 0) {
+         ret = recordDrainAudio(record);
+      }
    }
    if (ret >= 0 && final && buffer->endTime > record->audioPos) {
-      ret = recordSendAudio(record, (int)(buffer->endTime - record->audioPos));
+      if ((ret = recordSendAudio(record, (int)(buffer->endTime - record->audioPos))) >=
+          0) {
+         ret = recordDrainAudio(record);
+      }
    }
    rsAudioThreadUnlock(record->audio);
    if (ret < 0) {

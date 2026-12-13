@@ -20,11 +20,16 @@
 #ifndef RS_ENCODER_FFENC_H
 #define RS_ENCODER_FFENC_H
 #include "encoder.h"
+#include <libavutil/hwcontext.h>
 
 int rsFFmpegEncoderCreate(RSEncoder *encoder, const char *name, const char *filterFmt,
                           ...) av_printf_format(3, 4);
 void rsFFmpegEncoderSetOption(RSEncoder *encoder, const char *key, const char *fmt, ...)
     av_printf_format(3, 4);
+// Like rsFFmpegEncoderCreate, but filters get a new hardware device of the given type
+int rsFFmpegEncoderCreateHw(RSEncoder *encoder, const char *name,
+                            enum AVHWDeviceType hwType, const char *filterFmt, ...)
+    av_printf_format(4, 5);
 AVCodecContext *rsFFmpegEncoderGetContext(RSEncoder *encoder);
 int rsFFmpegEncoderOpen(RSEncoder *encoder, const AVCodecParameters *params,
                         const AVBufferRef *hwFrames);

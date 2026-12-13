@@ -24,6 +24,7 @@
 #include <libavfilter/avfilter.h>
 #include <libavfilter/buffersink.h>
 #include <libavfilter/buffersrc.h>
+#include <libavutil/hwcontext.h>
 
 typedef struct FFmpegEncoder {
    AVDictionary *options;
@@ -34,6 +35,7 @@ typedef struct FFmpegEncoder {
    AVFilterInOut *outputs;
    AVFilterContext *sourceCtx;
    AVFilterContext *sinkCtx;
+   AVBufferRef *hwDevice;
 } FFmpegEncoder;
 
 static void ffmpegEncoderDestroy(RSEncoder *encoder) {
@@ -42,6 +44,7 @@ static void ffmpegEncoderDestroy(RSEncoder *encoder) {
       avfilter_inout_free(&ffmpeg->outputs);
       avfilter_inout_free(&ffmpeg->inputs);
       avfilter_graph_free(&ffmpeg->filterGraph);
+      av_buffer_unref(&ffmpeg->hwDevice);
       avcodec_free_context(&ffmpeg->codecCtx);
       rsOptionsDestroy(&ffmpeg->options);
       av_freep(&encoder->extra);
@@ -132,8 +135,46 @@ static int ffmpegEncoderNextPacket(RSEncoder *encoder, AVPacket *packet) {
    return 0;
 }
 
-int rsFFmpegEncoderCreate(RSEncoder *encoder, const char *name, const char *filterFmt,
-                          ...) {
+static int ffmpegEncoderParseGraph(FFmpegEncoder *ffmpeg, const char *filter) {
+   int ret;
+   AVFilterGraphSegment *seg = NULL;
+   if ((ret = avfilter_graph_segment_parse(ffmpeg->filterGraph, filter, 0, &seg)) < 0) {
+      goto error;
+   }
+   if ((ret = avfilter_graph_segment_create_filters(seg, 0)) < 0) {
+      goto error;
+   }
+   if ((ret = avfilter_graph_segment_apply_opts(seg, 0)) < 0) {
+      goto error;
+   }
+   // Filters such as hwupload need the device before they are initialized
+   if (ffmpeg->hwDevice != NULL) {
+      for (unsigned i = 0; i < ffmpeg->filterGraph->nb_filters; ++i) {
+         AVFilterContext *filterCtx = ffmpeg->filterGraph->filters[i];
+         filterCtx->hw_device_ctx = av_buffer_ref(ffmpeg->hwDevice);
+         if (filterCtx->hw_device_ctx == NULL) {
+            ret = AVERROR(ENOMEM);
+            goto error;
+         }
+      }
+   }
+   if ((ret = avfilter_graph_segment_init(seg, 0)) < 0) {
+      goto error;
+   }
+   if ((ret = avfilter_graph_segment_link(seg, 0, &ffmpeg->inputs, &ffmpeg->outputs)) <
+       0) {
+      goto error;
+   }
+
+   ret = 0;
+error:
+   avfilter_graph_segment_free(&seg);
+   return ret;
+}
+
+static int ffmpegEncoderCreatev(RSEncoder *encoder, const char *name,
+                                enum AVHWDeviceType hwType, const char *filterFmt,
+                                va_list args) {
    int ret;
    char *filter = NULL;
    if ((ret = rsEncoderCreate(encoder)) < 0) {
@@ -172,18 +213,22 @@ int rsFFmpegEncoderCreate(RSEncoder *encoder, const char *name, const char *filt
       goto error;
    }
 
-   va_list args;
-   va_start(args, filterFmt);
+   if (hwType != AV_HWDEVICE_TYPE_NONE) {
+      if ((ret = av_hwdevice_ctx_create(&ffmpeg->hwDevice, hwType, NULL, NULL, 0)) < 0) {
+         av_log(NULL, AV_LOG_ERROR, "Failed to create %s device: %s\n",
+                av_hwdevice_get_type_name(hwType), av_err2str(ret));
+         goto error;
+      }
+   }
+
    filter = rsFormatv(filterFmt, args);
-   va_end(args);
    if (filter == NULL) {
       return AVERROR(ENOMEM);
       goto error;
    }
 
    av_log(ffmpeg->codecCtx, AV_LOG_INFO, "Filter graph: %s\n", filter);
-   if ((ret = avfilter_graph_parse2(ffmpeg->filterGraph, filter, &ffmpeg->inputs,
-                                    &ffmpeg->outputs)) < 0) {
+   if ((ret = ffmpegEncoderParseGraph(ffmpeg, filter)) < 0) {
       av_log(ffmpeg->filterGraph, AV_LOG_ERROR, "Failed to parse filter graph: %s\n",
              av_err2str(ret));
       goto error;
@@ -216,6 +261,24 @@ int rsFFmpegEncoderCreate(RSEncoder *encoder, const char *name, const char *filt
 error:
    av_freep(&filter);
    rsEncoderDestroy(encoder);
+   return ret;
+}
+
+int rsFFmpegEncoderCreate(RSEncoder *encoder, const char *name, const char *filterFmt,
+                          ...) {
+   va_list args;
+   va_start(args, filterFmt);
+   int ret = ffmpegEncoderCreatev(encoder, name, AV_HWDEVICE_TYPE_NONE, filterFmt, args);
+   va_end(args);
+   return ret;
+}
+
+int rsFFmpegEncoderCreateHw(RSEncoder *encoder, const char *name,
+                            enum AVHWDeviceType hwType, const char *filterFmt, ...) {
+   va_list args;
+   va_start(args, filterFmt);
+   int ret = ffmpegEncoderCreatev(encoder, name, hwType, filterFmt, args);
+   va_end(args);
    return ret;
 }
 

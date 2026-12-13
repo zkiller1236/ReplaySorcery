@@ -134,7 +134,7 @@ static int pulseDeviceStreamCreate(PulseDevice *pulse, const char *name) {
    pulse->stream = pa_stream_new(pulse->context, RS_NAME,
                                  &(pa_sample_spec){
                                      .format = PA_SAMPLE_FLOAT32NE,
-                                     .channels = 1,
+                                     .channels = (uint8_t)rsConfig.audioChannels,
                                      .rate = (uint32_t)rsConfig.audioSamplerate,
                                  },
                                  NULL);
@@ -146,7 +146,8 @@ static int pulseDeviceStreamCreate(PulseDevice *pulse, const char *name) {
    }
    // Without explicit buffer attributes the server picks a huge fragment size
    // (~2 seconds), delivering audio in large late chunks and causing A/V desync.
-   uint32_t fragsize = (uint32_t)(rsConfig.audioSamplerate / 50) * sizeof(float);
+   uint32_t fragsize = (uint32_t)(rsConfig.audioSamplerate / 50 * rsConfig.audioChannels) *
+                       sizeof(float);
    pa_buffer_attr attr = {
        .maxlength = (uint32_t)-1,
        .tlength = (uint32_t)-1,
@@ -274,7 +275,7 @@ static int pulseDeviceRead(PulseDevice *pulse, AVFrame *frame) {
       return AVERROR(EAGAIN);
    }
 
-   frame->nb_samples = (int)(size / sizeof(float));
+   frame->nb_samples = (int)(size / (sizeof(float) * (size_t)frame->ch_layout.nb_channels));
    int64_t now = av_gettime_relative();
    pa_usec_t latency = 0;
    int negative = 0;
@@ -335,7 +336,7 @@ int rsPulseDeviceCreate(RSDevice *device) {
    device->destroy = pulseDeviceDestroy;
    device->nextFrame = pulseDeviceNextFrame;
    device->params->format = AV_SAMPLE_FMT_FLT;
-   av_channel_layout_default(&device->params->ch_layout, 1);
+   av_channel_layout_default(&device->params->ch_layout, rsConfig.audioChannels);
    device->params->sample_rate = rsConfig.audioSamplerate;
    if (pulse == NULL) {
       ret = AVERROR(ENOMEM);

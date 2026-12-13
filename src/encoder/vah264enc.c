@@ -36,10 +36,19 @@ int rsVaapiH264EncoderCreate(RSEncoder *encoder, const AVCodecParameters *params
    int scaleWidth = width;
    int scaleHeight = height;
    rsScaleSize(&scaleWidth, &scaleHeight);
-   if ((ret = rsFFmpegEncoderCreate(
-            encoder, "h264_vaapi",
-            "hwmap=derive_device=vaapi,crop=%i:%i:%i:%i,scale_vaapi=%i:%i:nv12", width,
-            height, rsConfig.videoX, rsConfig.videoY, scaleWidth, scaleHeight)) < 0) {
+   if (hwFrames != NULL) {
+      ret = rsFFmpegEncoderCreate(
+          encoder, "h264_vaapi",
+          "hwmap=derive_device=vaapi,crop=%i:%i:%i:%i,scale_vaapi=%i:%i:nv12", width,
+          height, rsConfig.videoX, rsConfig.videoY, scaleWidth, scaleHeight);
+   } else {
+      // Software frames (eg. X11): upload and let the GPU convert/scale them
+      ret = rsFFmpegEncoderCreateHw(
+          encoder, "h264_vaapi", AV_HWDEVICE_TYPE_VAAPI,
+          "crop=%i:%i:%i:%i,hwupload,scale_vaapi=w=%i:h=%i:format=nv12:out_range=tv",
+          width, height, rsConfig.videoX, rsConfig.videoY, scaleWidth, scaleHeight);
+   }
+   if (ret < 0) {
       goto error;
    }
 

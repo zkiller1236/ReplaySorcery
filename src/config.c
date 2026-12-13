@@ -108,6 +108,7 @@ static const AVOption configOptions[] = {
     CONFIG_CONST(pulse, RS_CONFIG_DEVICE_PULSE, audioInput),
     CONFIG_STRING(audioDevice, "auto"),
     CONFIG_INT(audioSamplerate, 44100, 1, INT_MAX, auto),
+    CONFIG_INT(audioChannels, 2, 1, 2, ),
     CONFIG_INT(audioEncoder, RS_CONFIG_AUTO, RS_CONFIG_AUTO, RS_CONFIG_ENCODER_FDK,
                audioEncoder),
     CONFIG_CONST(auto, RS_CONFIG_AUTO, audioEncoder),

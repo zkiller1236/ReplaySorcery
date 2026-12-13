@@ -75,6 +75,7 @@ typedef struct RSConfig {
    int audioInput;
    char *audioDevice;
    int audioSamplerate;
+   int audioChannels;
    int audioEncoder;
    int audioProfile;
    int64_t audioBitrate;

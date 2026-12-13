@@ -79,6 +79,13 @@ int rsVideoEncoderCreate(RSEncoder *encoder, const AVCodecParameters *params,
    }
 
    if (rsConfig.videoEncoder == RS_CONFIG_ENCODER_HEVC) {
+      if ((ret = rsVaapiHevcEncoderCreate(encoder, params, NULL)) >= 0) {
+         av_log(NULL, AV_LOG_INFO, "Created VA-API HEVC encoder\n");
+         return 0;
+      }
+      av_log(NULL, AV_LOG_WARNING, "Failed to create VA-API HEVC encoder: %s\n",
+             av_err2str(ret));
+
       if ((ret = rsX265EncoderCreate(encoder, params)) >= 0) {
          av_log(NULL, AV_LOG_INFO, "Created x265 encoder\n");
          return 0;
@@ -88,6 +95,13 @@ int rsVideoEncoderCreate(RSEncoder *encoder, const AVCodecParameters *params,
 
       return AVERROR(ENOSYS);
    }
+
+   if ((ret = rsVaapiH264EncoderCreate(encoder, params, NULL)) >= 0) {
+      av_log(NULL, AV_LOG_INFO, "Created VA-API encoder\n");
+      return 0;
+   }
+   av_log(NULL, AV_LOG_WARNING, "Failed to create VA-API encoder: %s\n",
+          av_err2str(ret));
 
    if ((ret = rsX264EncoderCreate(encoder, params)) >= 0) {
       av_log(NULL, AV_LOG_INFO, "Created x264 encoder\n");
